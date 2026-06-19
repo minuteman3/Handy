@@ -3,6 +3,7 @@
 module Handy.Instructions where
 import Handy.Registers (Register,RegisterFile,get)
 import Data.Int (Int32)
+import Data.List (intercalate)
 import Prelude hiding (EQ,LT,GT)
 
 type Destination = Register
@@ -90,6 +91,8 @@ getCondition (EOR c _ _ _ _ _) = c
 getCondition (MUL c _ _ _ _)   = c
 getCondition (SMULL c _ _ _ _ _)   = c
 getCondition (SMLAL c _ _ _ _ _)   = c
+getCondition (UMULL c _ _ _ _ _)   = c
+getCondition (UMLAL c _ _ _ _ _)   = c
 getCondition (MLA c _ _ _ _ _)   = c
 getCondition (CMP c _ _ _)   = c
 getCondition (CMN c _ _ _)   = c
@@ -100,8 +103,8 @@ getCondition (MVN c _ _ _ _)   = c
 getCondition (B  c _)        = c
 getCondition (BL c _)        = c
 getCondition (BX c _)        = c
-getCondition HALT = undefined
-getCondition JunkInstruction = undefined
+getCondition HALT = AL
+getCondition JunkInstruction = AL
 
 data ShiftOp a = LSL (Argument a) -- Logical shift left
                | LSR (Argument a) -- Logical shift right
@@ -129,6 +132,12 @@ instance Show S where
 
 getS :: Instruction -> S
 getS (ADD _ s _ _ _ _) = s
+getS (ADC _ s _ _ _ _) = s
+getS (SBC _ s _ _ _ _) = s
+getS (RSC _ s _ _ _ _) = s
+getS (BIC _ s _ _ _ _) = s
+getS (UMULL _ s _ _ _ _) = s
+getS (UMLAL _ s _ _ _ _) = s
 getS (SUB _ s _ _ _ _) = s
 getS (RSB _ s _ _ _ _) = s
 getS (AND _ s _ _ _ _) = s
@@ -253,6 +262,10 @@ instance Show (Instruction) where
                                              ++ show dest2 ++ ", " ++ show src1 ++ ", " ++ show src2
     show (SMLAL cond s dest1 dest2 src1 src2) = "SMLAL" ++ show cond ++ show s ++ " " ++ show dest1 ++ ", "
                                              ++ show dest2 ++ ", " ++ show src1 ++ ", " ++ show src2
+    show (UMULL cond s dest1 dest2 src1 src2) = "UMULL" ++ show cond ++ show s ++ " " ++ show dest1 ++ ", "
+                                             ++ show dest2 ++ ", " ++ show src1 ++ ", " ++ show src2
+    show (UMLAL cond s dest1 dest2 src1 src2) = "UMLAL" ++ show cond ++ show s ++ " " ++ show dest1 ++ ", "
+                                             ++ show dest2 ++ ", " ++ show src1 ++ ", " ++ show src2
     show (CMP cond src1 src2 shft) = "CMP" ++ show cond ++ " " ++ show src1 ++ ", " ++ show src2 ++ ", " ++ show shft
     show (CMN cond src1 src2 shft) = "CMN" ++ show cond ++ " " ++ show src1 ++ ", " ++ show src2 ++ ", " ++ show shft
     show (TST cond src1 src2 shft) = "TST" ++ show cond ++ " " ++ show src1 ++ ", " ++ show src2 ++ ", " ++ show shft
@@ -270,14 +283,11 @@ instance Show (Instruction) where
     show (LDRB cond src dest) = "LDRB" ++ show cond ++ " " ++ show src ++ ", " ++ show dest
     show (STR cond src dest)  = "STR" ++ show cond ++ " " ++ show src ++ ", " ++ show dest
     show (STRB cond src dest) = "STRB" ++ show cond ++ " " ++ show src ++ ", " ++ show dest
-    show (STM cond addrm addr update regs) = "STM" ++ show cond ++ show addrm ++ " " ++ show addr ++ show update ++ ", " ++ "{" ++ stringifyRegList (init regs) ++ show (last regs) ++ "}"
-    show (LDM cond addrm addr update regs) = "LDM" ++ show cond ++ show addrm ++ " " ++ show addr ++ show update ++ ", " ++ "{" ++ stringifyRegList (init regs) ++ show (last regs) ++ "}"
+    show (STM cond addrm addr update regs) = "STM" ++ show cond ++ show addrm ++ " " ++ show addr ++ show update ++ ", " ++ "{" ++ stringifyRegList regs ++ "}"
+    show (LDM cond addrm addr update regs) = "LDM" ++ show cond ++ show addrm ++ " " ++ show addr ++ show update ++ ", " ++ "{" ++ stringifyRegList regs ++ "}"
 
 stringifyRegList :: [Register] -> String
-stringifyRegList = concatMap stringifyRegList'
-
-stringifyRegList' :: Register -> String
-stringifyRegList' x = show x ++ ", "
+stringifyRegList = intercalate ", " . map show
 
 stringify3aryOp :: Condition -> S -> Destination -> Argument Register -> Argument a -> ShiftOp b -> String
 stringify3aryOp cond s dest src1 src2 shft = show cond ++ show s ++ " " ++ show dest ++ ", " ++ show src1

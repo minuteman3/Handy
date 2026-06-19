@@ -45,8 +45,13 @@ serialiseImm i = result where (val,shft) = makeImm $ fromIntegral i
                               val_part   = fromIntegral val
                               result     = shift_part .|. val_part .|. bit 25
 
+-- HS/LO sit past NV in the Enum (16/17); they alias CS/CC (2/3). Normalise and
+-- mask to the 4-bit condition field so the top nibble is never corrupted.
 serialiseCondition :: Condition -> Word32
-serialiseCondition c = (fromIntegral . fromEnum $ c) `rotateR` 4
+serialiseCondition c = (fromIntegral (conditionCode c) .&. bitmask 4) `rotateR` 4
+    where conditionCode HS = fromEnum CS
+          conditionCode LO = fromEnum CC
+          conditionCode x  = fromEnum x
 
 serialiseRegShftImm :: Register -> Constant -> Word32
 serialiseRegShftImm reg shft = serialiseReg 0 reg .|. serialiseShiftConstant shft
@@ -97,6 +102,7 @@ serialiseAddressingMode (RegPreIndex (ArgR rn) rm shft u o) =  serialiseReg 16 r
                                                            .|. serialiseShift rm shft
                                                            .|. serialiseUpdate u
                                                            .|. serialiseOffsetDir o
+                                                           .|. bit 25
                                                            .|. bit 24
 
 serialiseAddressingMode (ImmPostIndex (ArgR rn) (ArgC imm) o) = serialiseReg 16 rn
@@ -105,16 +111,24 @@ serialiseAddressingMode (ImmPostIndex (ArgR rn) (ArgC imm) o) = serialiseReg 16 
 serialiseAddressingMode (RegPostIndex (ArgR rn) rm shft o) = serialiseReg 16 rn
                                                           .|. serialiseShift rm shft
                                                           .|. serialiseOffsetDir o
+                                                          .|. bit 25
 
-serialiseAddresingModeMulti :: AddressingModeMulti -> Word32
-serialiseAddresingModeMulti IA = bit 23
-serialiseAddresingModeMulti IB = bit 24 .|. bit 23
-serialiseAddresingModeMulti DA = 0
-serialiseAddresingModeMulti DB = bit 24
-serialiseAddresingModeMulti EA = serialiseAddresingModeMulti IA
-serialiseAddresingModeMulti FA = serialiseAddresingModeMulti IB
-serialiseAddresingModeMulti ED = serialiseAddresingModeMulti DA
-serialiseAddresingModeMulti FD = serialiseAddresingModeMulti DB
+-- The Bool is the L bit (True = load). The IA/IB/DA/DB modes are
+-- direction-only, but the EA/FA/ED/FD stack aliases map to different
+-- block-copy modes for load vs store, so they must be resolved against L.
+serialiseAddresingModeMulti :: Bool -> AddressingModeMulti -> Word32
+serialiseAddresingModeMulti _     IA = bit 23
+serialiseAddresingModeMulti _     IB = bit 24 .|. bit 23
+serialiseAddresingModeMulti _     DA = 0
+serialiseAddresingModeMulti _     DB = bit 24
+serialiseAddresingModeMulti True  FD = serialiseAddresingModeMulti True  IA
+serialiseAddresingModeMulti False FD = serialiseAddresingModeMulti False DB
+serialiseAddresingModeMulti True  ED = serialiseAddresingModeMulti True  IB
+serialiseAddresingModeMulti False ED = serialiseAddresingModeMulti False DA
+serialiseAddresingModeMulti True  FA = serialiseAddresingModeMulti True  DA
+serialiseAddresingModeMulti False FA = serialiseAddresingModeMulti False IB
+serialiseAddresingModeMulti True  EA = serialiseAddresingModeMulti True  DB
+serialiseAddresingModeMulti False EA = serialiseAddresingModeMulti False IA
 
 serialiseOpcode :: Opcode -> Word32
 serialiseOpcode op = (fromIntegral . fromEnum $ op) `shiftL` 21
@@ -274,6 +288,7 @@ serialiseInstruction (BX cond (ArgR dest)) =  serialiseCondition cond
                                           .|. bit 24
                                           .|. bit 21
                                           .|. bit 4
+                                          .|. (bitmask 12 `shiftL` 8)  -- SBO bits 19:8
                                           .|. serialiseReg 0 dest
 
 serialiseInstruction (LDR cond (ArgR src) addrm) = serialiseCondition cond
@@ -302,10 +317,15 @@ serialiseInstruction (STRB cond (ArgR src) addrm) = serialiseCondition cond
 
 serialiseInstruction (STM cond addrm (ArgR addr) update regs) =  serialiseCondition cond
                                                              .|. bit 27
-                                                             .|. serialiseAddresingModeMulti addrm
+                                                             .|. serialiseAddresingModeMulti False addrm
                                                              .|. serialiseUpdate update
                                                              .|. serialiseReg 16 addr
                                                              .|. serialiseRegList regs
 
-serialiseInstruction (LDM cond addrm addr update regs) =  serialiseInstruction (STM cond addrm addr update regs)
-                                                      .|. bit 20
+serialiseInstruction (LDM cond addrm (ArgR addr) update regs) =  serialiseCondition cond
+                                                             .|. bit 27
+                                                             .|. bit 20
+                                                             .|. serialiseAddresingModeMulti True addrm
+                                                             .|. serialiseUpdate update
+                                                             .|. serialiseReg 16 addr
+                                                             .|. serialiseRegList regs

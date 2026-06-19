@@ -12,12 +12,18 @@ bitmask i = 2^i - 1
 
 isCarry :: (Word64 -> Word64 -> Word64) -> Int32 -> Int32 -> Bool
 isCarry op a b = result `testBit` 32
-                 where a' = fromIntegral a :: Word64
-                       b' = fromIntegral b :: Word64
+                 where a' = fromIntegral (fromIntegral a :: Word32) :: Word64
+                       b' = fromIntegral (fromIntegral b :: Word32) :: Word64
                        result = a' `op` b' :: Word64
 
 isOverflow :: Int32 -> Int32 -> Bool
 isOverflow a b = signum a == signum b && signum a /= signum (a + b)
+
+-- Subtraction overflow tested on the sign bit, not 'signum': 'negate b'
+-- (the old approach) wraps for b = INT_MIN, and signum treats 0 as a third sign.
+isOverflowSub :: Int32 -> Int32 -> Int32 -> Bool
+isOverflowSub a b result =
+    (a `testBit` 31) /= (b `testBit` 31) && (a `testBit` 31) /= (result `testBit` 31)
 
 chunkWord32 :: Word32 -> [Word8]
 chunkWord32 word = map fromIntegral [a,b,c,d] where a = word `shiftR` 24

@@ -48,7 +48,49 @@ data Register = R0
               | LR
               | PC
               | None
-              deriving (Show, Eq, Enum)
+              deriving (Show, Eq)
+
+-- Derived Enum would number SP/LR/PC/None 16-19; instead SP/LR/PC must alias
+-- r13/r14/r15 so encode (fromEnum) and decode (toEnum) agree on a 4-bit field.
+instance Enum Register where
+    fromEnum R0  = 0
+    fromEnum R1  = 1
+    fromEnum R2  = 2
+    fromEnum R3  = 3
+    fromEnum R4  = 4
+    fromEnum R5  = 5
+    fromEnum R6  = 6
+    fromEnum R7  = 7
+    fromEnum R8  = 8
+    fromEnum R9  = 9
+    fromEnum R10 = 10
+    fromEnum R11 = 11
+    fromEnum R12 = 12
+    fromEnum R13 = 13
+    fromEnum R14 = 14
+    fromEnum R15 = 15
+    fromEnum SP  = 13
+    fromEnum LR  = 14
+    fromEnum PC  = 15
+    fromEnum None = 0
+
+    toEnum 0  = R0
+    toEnum 1  = R1
+    toEnum 2  = R2
+    toEnum 3  = R3
+    toEnum 4  = R4
+    toEnum 5  = R5
+    toEnum 6  = R6
+    toEnum 7  = R7
+    toEnum 8  = R8
+    toEnum 9  = R9
+    toEnum 10 = R10
+    toEnum 11 = R11
+    toEnum 12 = R12
+    toEnum 13 = R13
+    toEnum 14 = R14
+    toEnum 15 = R15
+    toEnum n  = error ("Register.toEnum: out of range: " ++ show n)
 
 data RegisterFile = RegisterFile {
     _r0  :: Int32,

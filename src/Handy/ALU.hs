@@ -65,7 +65,7 @@ compute' (ADD cond _ dest src1 src2 shft) rf sr =
           (shiftresult, _) = computeShift src2 shft rf sr
 
 compute' (ADC cond _ dest src1 src2 shft) rf sr =
-    computeArith (computeAdc sr) dest src1 arg2 cond sr rf setSRarith2
+    computeArith (computeAdc sr) dest src1 arg2 cond sr rf setSRarith2c
     where arg2             = ArgC shiftresult
           (shiftresult, _) = computeShift src2 shft rf sr
 
@@ -75,7 +75,7 @@ compute' (SUB cond _ dest src1 src2 shft) rf sr =
           (shiftresult, _) = computeShift src2 shft rf sr
 
 compute' (SBC cond _ dest src1 src2 shft) rf sr =
-    computeArith (computeSbc sr) dest src1 arg2 cond sr rf setSRarith3
+    computeArith (computeSbc sr) dest src1 arg2 cond sr rf setSRarith3c
     where arg2             = ArgC shiftresult
           (shiftresult, _) = computeShift src2 shft rf sr
 
@@ -85,7 +85,7 @@ compute' (RSB cond _ dest src1 src2 shft) rf sr =
           (shiftresult, _) = computeShift src2 shft rf sr
 
 compute' (RSC cond _ dest src1 src2 shft) rf sr =
-    computeArith (computeSbc sr) dest arg2 src1 cond sr rf setSRarith3
+    computeArith (computeSbc sr) dest arg2 src1 cond sr rf setSRarith3c
     where arg2             = ArgC shiftresult
           (shiftresult, _) = computeShift src2 shft rf sr
 
@@ -99,15 +99,15 @@ compute' (CMN cond src1 src2 shft) rf sr = (rf,sr')
           arg2             = ArgC shiftresult
           (shiftresult, _) = computeShift src2 shft rf sr
 
-compute' (TST cond src1 src2 shft) rf sr = (rf,sr')
-    where (_,sr')          = computeArith (.&.) None src1 arg2 cond sr rf setSRarith1
-          arg2             = ArgC shiftresult
-          (shiftresult, _) = computeShift src2 shft rf sr
+compute' (TST cond src1 src2 shft) rf sr = (rf,sr'')
+    where (_,sr'')           = computeArith (.&.) None src1 arg2 cond sr' rf setSRarith1
+          arg2               = ArgC shiftresult
+          (shiftresult, sr') = computeShift src2 shft rf sr
 
-compute' (TEQ cond src1 src2 shft) rf sr = (rf,sr')
-    where (_,sr')          = computeArith xor None src1 arg2 cond sr rf setSRarith1
-          arg2             = ArgC shiftresult
-          (shiftresult, _) = computeShift src2 shft rf sr
+compute' (TEQ cond src1 src2 shft) rf sr = (rf,sr'')
+    where (_,sr'')           = computeArith xor None src1 arg2 cond sr' rf setSRarith1
+          arg2               = ArgC shiftresult
+          (shiftresult, sr') = computeShift src2 shft rf sr
 
 compute' (AND cond _ dest src1 src2 shft) rf sr =
     computeArith (.&.) dest src1 arg2 cond sr' rf setSRarith1
@@ -138,7 +138,7 @@ computeAdc :: Num a => StatusRegister -> a -> a -> a
 computeAdc sr x y = x + y + if carry sr then 1 else 0
 
 computeSbc :: Num a => StatusRegister -> a -> a -> a
-computeSbc sr x y = x + y + if not $ carry sr then 1 else 0
+computeSbc sr x y = x - y - if carry sr then 0 else 1
 
 computeBranch :: Argument a
               -> Condition
@@ -218,11 +218,13 @@ computeLongArithAccum op dest1 dest2 src1 src2 cond sr rf srupdate =
           rf''     = set rf dest1 result_b
           rf'''    = set rf'' dest2 result_t
           sr'      = srupdate result sr
-          acc_b    = fromIntegral $ rf `get` dest1 :: Word64
-          acc_t    = fromIntegral $ rf `get` dest2 :: Word64
+          -- mask each half to 32 bits, else a low word with bit 31 set
+          -- sign-extends into the high word of the accumulator.
+          acc_b    = fromIntegral (fromIntegral (rf  `get` dest1) :: Word32) :: Word64
+          acc_t    = fromIntegral (fromIntegral (rf  `get` dest2) :: Word32) :: Word64
           acc      = (acc_t `shiftL` 32) .|. acc_b
-          val_b    = fromIntegral $ rf' `get` dest1 :: Word64
-          val_t    = fromIntegral $ rf' `get` dest2 :: Word64
+          val_b    = fromIntegral (fromIntegral (rf' `get` dest1) :: Word32) :: Word64
+          val_t    = fromIntegral (fromIntegral (rf' `get` dest2) :: Word32) :: Word64
           val      = (val_t `shiftL` 32) .|. val_b
           result   = fromIntegral $ acc + val
           result_t = fromIntegral $ result `shiftR` 32 :: Int32
@@ -242,10 +244,32 @@ setSRarith2 a b result sr = sr { carry    = isCarry (+) a b
 
 setSRarith3 :: Int32 -> Int32 -> Int32 -> StatusRegister -> StatusRegister
 setSRarith3 a b result sr = sr { carry    = not $ isCarry (-) a b
-                               , overflow = isOverflow a (negate b)
+                               , overflow = isOverflowSub a b result
                                , zero = result == 0
                                , negative = result `testBit` 31
                                }
+
+w32 :: Int32 -> Word64
+w32 x = fromIntegral (fromIntegral x :: Word32)
+
+-- ADC/SBC/RSC fold the carry-in into the result, so C and V must be derived
+-- from the full a+b+carry (resp. a-b-borrow), not from a and b alone.
+setSRarith2c :: Int32 -> Int32 -> Int32 -> StatusRegister -> StatusRegister
+setSRarith2c a b result sr = sr { carry    = full `testBit` 32
+                                , overflow = (a `testBit` 31 == b `testBit` 31)
+                                             && (result `testBit` 31 /= a `testBit` 31)
+                                , zero     = result == 0
+                                , negative = result `testBit` 31
+                                }
+    where full = w32 a + w32 b + (if carry sr then 1 else 0) :: Word64
+
+setSRarith3c :: Int32 -> Int32 -> Int32 -> StatusRegister -> StatusRegister
+setSRarith3c a b result sr = sr { carry    = w32 a >= w32 b + borrowComp
+                                , overflow = isOverflowSub a b result
+                                , zero     = result == 0
+                                , negative = result `testBit` 31
+                                }
+    where borrowComp = if carry sr then 0 else 1 :: Word64
 
 setSRarithLong :: (Bits a, Num a, Integral a) => a -> StatusRegister -> StatusRegister
 setSRarithLong result sr = sr { negative = result `testBit` 63
@@ -310,10 +334,10 @@ computeShift val (LSL shft) rf sr = computeShiftL (val `eval` rf) shft rf sr
 
 computeShift val (ROR shft) rf sr = computeRotateR (val `eval` rf) shft rf sr
 
-computeShift val (ASR shft) rf sr = computeShiftR (val `eval` rf) shft rf sr
+computeShift val (ASR shft) rf sr = computeShiftR True (val `eval` rf) shft rf sr
 
 computeShift val (LSR shft) rf sr = (fromIntegral result, sr')
-    where (result, sr') = computeShiftR val' shft rf sr
+    where (result, sr') = computeShiftR False val' shft rf sr
           val' = fromIntegral (val `eval` rf) :: Word32
 
 
@@ -326,34 +350,45 @@ computeShiftL :: (Num a, Bits a)
 
 computeShiftL val shft rf sr =
     (result, sr')
-    where result = val `shiftL` degree
-          degree = fromIntegral $ shft `eval` rf
-          sr' | degree == 0 = sr
+    where result | degree >= 32 = 0
+                 | otherwise    = val `shiftL` degree
+          -- register/immediate shift amount is taken modulo 256 (Rs[7:0]).
+          degree = (fromIntegral (shft `eval` rf) :: Int) .&. 0xFF
+          sr' | degree == 0  = sr
               | degree <= 32 = sr { carry = val `testBit` (32 - degree) }
-              | otherwise = sr { carry = False }
+              | otherwise    = sr { carry = False }
 
+-- The Bool is True for an arithmetic shift (ASR, Int32) and False for a
+-- logical one (LSR, Word32); it only affects the carry when the register
+-- amount exceeds 32 (ASR keeps bit 31, LSR clears the carry).
 computeShiftR :: (Num a, Bits a)
-              => a
+              => Bool
+              -> a
               -> Argument b
               -> RegisterFile
               -> StatusRegister
               -> (a, StatusRegister)
 
-computeShiftR val (ArgC shft) _  sr =
+computeShiftR _ val (ArgC shft) _  sr =
     (result, sr')
-    where result | degree == 0 = 0
-                 | otherwise = val `shiftL` degree
+    where -- degree 0 encodes a shift of 32; shift in two steps so it stays
+          -- arithmetic for Int32 (ASR) and logical for Word32 (LSR).
+          result | degree == 0 = (val `shiftR` 31) `shiftR` 1
+                 | otherwise = val `shiftR` degree
           sr'    | degree == 0 = sr { carry = val `testBit` 31 }
                  | otherwise = sr { carry = val `testBit` (degree - 1) }
           degree = fromIntegral shft :: Int
 
-computeShiftR val (ArgR shft) rf sr =
+computeShiftR arith val (ArgR shft) rf sr =
     (result, sr')
-    where result = val `shiftR` degree
-          degree = fromIntegral $ rf `get` shft
-          sr' | degree == 0 = sr
-              | degree <= 32 = sr { carry = val `testBit` (degree - 1) }
-              | degree > 32 = sr { carry = False }
+    where result | degree == 0  = val
+                 | degree >= 32 = (val `shiftR` 31) `shiftR` 1
+                 | otherwise    = val `shiftR` degree
+          -- Rs[7:0] is unsigned; a >=32 amount saturates (sign for ASR, 0 for LSR).
+          degree = (fromIntegral (rf `get` shft) :: Int) .&. 0xFF
+          sr' | degree == 0  = sr
+              | degree >= 32 = sr { carry = (arith || degree == 32) && val `testBit` 31 }
+              | otherwise    = sr { carry = val `testBit` (degree - 1) }
 
 computeRotateR :: (Num a, Bits a)
                => a
@@ -366,7 +401,9 @@ computeRotateR val (ArgC shft) _ sr =
     case shft of
         0 -> (result, sr') where c | carry sr  = bit 31
                                    | otherwise = 0
-                                 result        = c .|. (val `shiftR` 1)
+                                 -- clear bit 31 (an arithmetic shiftR smears the
+                                 -- sign in) before placing the old carry there.
+                                 result        = c .|. ((val `shiftR` 1) .&. complement (bit 31))
                                  sr'           = sr { carry = val `testBit` 0 }
         _ -> (result, sr') where
              degree = fromIntegral shft :: Int
@@ -376,12 +413,12 @@ computeRotateR val (ArgC shft) _ sr =
 computeRotateR val (ArgR shft) rf sr =
 
     (result, sr')
-    where result | degree  == 0 = val
-                 | degree' >  0 = val `rotateR` degree'
+    where result | degree' == 0 = val
+                 | otherwise    = val `rotateR` degree'
           sr'    | degree  == 0 = sr
                  | degree' == 0 = sr { carry = val `testBit` 31 }
                  | degree' >  0 = sr { carry = val `testBit` (degree' - 1) }
-          degree                = fromIntegral $ rf `get` shft
+          degree                = fromIntegral (rf `get` shft) .&. 0xFF
           degree'               = fromIntegral $ degree .&. bitmask 5
 
 -- computeBranchOffset src := (SignExtend_30(signed_immed_24(src)) << 2)
@@ -399,6 +436,7 @@ computeBranchOffset (ArgC val) =
 
 checkCondition :: Condition -> StatusRegister -> Bool
 checkCondition AL _    = True
+checkCondition NV _    = False
 checkCondition EQ cpsr = zero cpsr
 checkCondition CS cpsr = carry cpsr
 checkCondition MI cpsr = negative cpsr

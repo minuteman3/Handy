@@ -15,6 +15,7 @@ import Control.Monad (when)
 import Data.Int (Int32)
 import Data.Word (Word8)
 import Data.Bits ((.&.))
+import Data.List (sortOn)
 import qualified Data.ByteString.Lazy as B
 
 type InstructionWord = B.ByteString
@@ -109,8 +110,16 @@ execute' HALT = state (\machine -> ((),machine { executing = False }))
 execute' (B cond src) =
     do machine <- get
        when (checkCondition cond $ cpsr machine) $ do
-           let (rf,_) = computeBranch src cond (registers machine) (cpsr machine)
-           put $ machine { registers = rf }
+           let (rf,_)  = computeBranch src cond (registers machine) (cpsr machine)
+               -- pre-subtract 4 so the run loop's unconditional incPC lands on
+               -- the target (the same compensation BX already applies).
+               target  = rf `Reg.get` Reg.PC
+               rf'     = Reg.set rf Reg.PC (target - 4)
+           put $ machine { registers = rf' }
+           -- flush explicitly: a taken branch always refills the pipeline, and
+           -- the -4 compensation can leave PC unchanged (target == live PC), so
+           -- the PC-delta flush in 'execute' would otherwise miss it.
+           modify flushPipeline
 
 execute' (BL cond src) =
     do machine <- get
@@ -126,8 +135,9 @@ execute' (BX cond src) =
            sr = cpsr machine
        when (checkCondition cond sr) $ do
            let (rf',_) = compute (AND cond NoS Reg.PC src (ArgC 0xFFFFFFFE) NoShift) rf sr
-           let (rf'',_) = compute (SUB cond NoS Reg.PC src (ArgC 4) NoShift) rf' sr
+           let (rf'',_) = compute (SUB cond NoS Reg.PC (ArgR Reg.PC) (ArgC 4) NoShift) rf' sr
            put $ machine { registers = rf'' }
+           modify flushPipeline
 
 execute' (LDR cond (ArgR dest) addrm) =
     do machine@(Machine rf mem sr _ _ _ _ _ _) <- get
@@ -161,29 +171,38 @@ execute' (STRB cond (ArgR src) addrm) =
 execute' (STM cond addrm (ArgR src) update regs) =
     do machine@(Machine rf mem sr _ _ _ _ _ _) <- get
        when (checkCondition cond sr) $ do
-        let addr = rf `Reg.get` src
-            (start,end) = computeStartEnd addr addrm regs
-            range = [start,start+4,end]
-            vals = map (Reg.get rf) regs
-            assoc = zip range vals
-            mem' = foldl writeMem mem assoc
-            rf' = if update == Update then
-                     updateReg start end addrm rf src
-                  else rf
+        let addrm'      = resolveMultiMode False addrm
+            -- drop None (as the encoder does) and order lowest-register-first;
+            -- the address range is then derived from the real register count.
+            sorted      = sortOn fromEnum (filter (/= Reg.None) regs)
+            addr        = rf `Reg.get` src
+            (start,end) = computeStartEnd addr addrm' sorted
+            range       = [start,start+4 .. end]
+            vals        = map storedValue sorted
+            -- when R15/PC is stored, ARM7TDMI writes the visible PC + 4.
+            storedValue r | r == Reg.R15 || r == Reg.PC = (rf `Reg.get` r) + 4
+                          | otherwise                   = rf `Reg.get` r
+            assoc       = zip range vals
+            mem'        = foldl writeMem mem assoc
+            rf'         = if update == Update then
+                             updateReg start end addrm' rf src
+                          else rf
         put $ machine { registers = rf', memory = mem' }
 
 execute' (LDM cond addrm (ArgR src) update regs) =
     do machine@(Machine rf mem sr _ _ _ _ _ _) <- get
        when (checkCondition cond sr) $ do
-           let addr = rf `Reg.get` src
-               (start,end) =  computeStartEnd addr addrm regs
-               range = map fromIntegral [start,start+4,end]
-               vals = map (getWord mem) range
-               assoc = zip regs vals
-               rf' = foldl writeReg rf assoc
-               rf'' = if update == Update then
-                         updateReg start end addrm rf' src
-                      else rf'
+           let addrm'      = resolveMultiMode True addrm
+               sorted      = sortOn fromEnum (filter (/= Reg.None) regs)
+               addr        = rf `Reg.get` src
+               (start,end) = computeStartEnd addr addrm' sorted
+               range       = map fromIntegral [start,start+4 .. end]
+               vals        = map (getWord mem) range
+               assoc       = zip sorted vals
+               rf'         = foldl writeReg rf assoc
+               rf''        = if update == Update then
+                                updateReg start end addrm' rf' src
+                             else rf'
            put $ machine { registers = rf'' }
 
 
@@ -197,6 +216,23 @@ writeReg rf (reg,v) = Reg.set rf reg (fromIntegral v)
 
 writeMem :: Memory -> (Int32, Int32) -> Memory
 writeMem mem (addr,v) = writeWord mem (fromIntegral addr) (fromIntegral v)
+
+-- Resolve the EA/FA/ED/FD stack aliases to the direction-only IA/IB/DA/DB modes.
+-- The mapping depends on the L bit (True = load), exactly as the encoder does,
+-- so computeStartEnd/updateReg only ever see the four canonical modes.
+resolveMultiMode :: Bool -> AddressingModeMulti -> AddressingModeMulti
+resolveMultiMode _     IA = IA
+resolveMultiMode _     IB = IB
+resolveMultiMode _     DA = DA
+resolveMultiMode _     DB = DB
+resolveMultiMode True  FD = IA
+resolveMultiMode False FD = DB
+resolveMultiMode True  ED = IB
+resolveMultiMode False ED = DA
+resolveMultiMode True  FA = DA
+resolveMultiMode False FA = IB
+resolveMultiMode True  EA = DB
+resolveMultiMode False EA = IA
 
 computeStartEnd :: Int32 -> AddressingModeMulti -> [Reg.Register] -> (Int32,Int32)
 computeStartEnd addr addrm regs =

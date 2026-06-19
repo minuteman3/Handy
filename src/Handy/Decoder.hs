@@ -74,7 +74,7 @@ mulMask = bit 27 .|. bit 26 .|. bit 25 .|. bit 24 .|. bit 23 .|. bit 22 .|. bit 
 decodeMultiply :: Condition -> G.Get Instruction
 decodeMultiply cond = do word <- G.lookAhead G.getWord32be
                          if word `testBit` 4 && word `testBit` 7 then
-                            decodeMUL cond <|> decodeMLA cond <|> decodeSMULL cond <|> decodeSMLAL cond <|> empty
+                            decodeMUL cond <|> decodeMLA cond <|> decodeSMULL cond <|> decodeUMULL cond <|> decodeSMLAL cond <|> decodeUMLAL cond <|> empty
                          else empty
 
 decodeMUL :: Condition -> G.Get Instruction
@@ -127,7 +127,7 @@ decodeUMLAL cond = do word <- G.lookAhead G.getWord32be
                       if word .&. mulMask == (bit 23 .|. bit 21) then do
                           s <- G.lookAhead decodeS
                           let (src1,src2,dest1,dest2) = getSMoperands word
-                          return $ SMLAL cond s dest1 dest2 src1 src2
+                          return $ UMLAL cond s dest1 dest2 src1 src2
                       else empty
 
 getSMoperands :: Word32 -> (Argument Register, Argument Register, Register, Register)
@@ -196,9 +196,12 @@ decodeAddrReg = do word <- G.lookAhead G.getWord32be
                    return $ if pre then RegPreIndex rn rm shft update o
                                    else RegPostIndex rn rm shft o
 
+-- BX is bits[27:4] = 0001 0010 1111 1111 1111 0001. Matching only 24/21/4
+-- captured register-shifted TEQ/CMN/MOV/MVN (opcodes with bits 3 and 0 set);
+-- require the full pattern (including the SBO bits 19:8) instead.
 decodeMisc :: Condition -> G.Get Instruction
 decodeMisc cond = do word <- G.lookAhead G.getWord32be
-                     if word `testBit` 24 && word `testBit` 21 && word `testBit` 4 then do
+                     if word .&. 0x0FFFFFF0 == 0x012FFF10 then do
                          let dest = getRegister word 0
                          return $ BX cond dest
                      else empty
@@ -309,7 +312,7 @@ decodeDataShiftImm = do word <- G.lookAhead G.getWord32be
 
 decodeDataShiftReg :: G.Get (Argument Register, ShiftOp Register)
 decodeDataShiftReg = do word <- G.lookAhead G.getWord32be
-                        if not (word `testBit` 4) || word `testBit` 7 || not (isDataProc word) then
+                        if not (word `testBit` 4) || word `testBit` 7 then
                             empty
                         else
                             decodeShiftLReg <|> decodeShiftRReg <|> decodeShiftAReg <|> decodeRotateReg <|> empty
@@ -388,8 +391,7 @@ decodeRotateReg = do word <- G.getWord32be
 
 decodeShiftLImm :: G.Get (Argument Register, ShiftOp Constant)
 decodeShiftLImm = do word <- G.getWord32be
-                     if word `testBit` 25 then empty
-                     else if isShiftL word then
+                     if isShiftL word then
                           do let register = word `getRegister` 0
                              let shft = toArgument $ fromIntegral $ (word `shiftR` 7) .&. bitmask 5
                              return (register, LSL shft)
@@ -397,8 +399,7 @@ decodeShiftLImm = do word <- G.getWord32be
 
 decodeShiftRImm :: G.Get (Argument Register, ShiftOp Constant)
 decodeShiftRImm = do word <- G.getWord32be
-                     if word `testBit` 25 then empty
-                     else if isLShiftR word then
+                     if isLShiftR word then
                         do let register = word `getRegister` 0
                            let shft = toArgument $ fromIntegral $ (word `shiftR` 7) .&. bitmask 5
                            return (register, LSR shft)
@@ -406,8 +407,7 @@ decodeShiftRImm = do word <- G.getWord32be
 
 decodeShiftAImm :: G.Get (Argument Register, ShiftOp Constant)
 decodeShiftAImm = do word <- G.getWord32be
-                     if word `testBit` 25 then empty
-                     else if isAShiftR word then
+                     if isAShiftR word then
                         do let register = word `getRegister` 0
                            let shft = toArgument $ fromIntegral $ (word `shiftR` 7) .&. bitmask 5
                            return (register, ASR shft)
@@ -415,8 +415,7 @@ decodeShiftAImm = do word <- G.getWord32be
 
 decodeRotateImm :: G.Get (Argument Register, ShiftOp Constant)
 decodeRotateImm = do word <- G.getWord32be
-                     if word `testBit` 25 then empty
-                     else if isRotateR word then
+                     if isRotateR word then
                        do let register = word `getRegister` 0
                           let shft = toArgument $ fromIntegral $ (word `shiftR` 7) .&. bitmask 5
                           return $ case shft of

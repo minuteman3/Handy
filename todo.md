@@ -3,10 +3,10 @@
 Implementation status (see [REVIEW.md](REVIEW.md) for correctness caveats — several
 of these are implemented but contain bugs):
 
-- [x] Memory architecture and loads/stores  *(implemented; LDM/STM has bugs — see C5/H14)*
-- [x] CPSR overflow and carry flags  *(implemented; C/V wrong for several cases — see C1/C3/H1/H16)*
-- [x] S flag on instructions  *(implemented via `getS`, but non-exhaustive — see C4)*
+- [x] Memory architecture and loads/stores  *(LDM/STM range C5, stack-alias H14/L3, register-order S7 and R15-store S8 now fixed)*
+- [x] CPSR overflow and carry flags  *(C1/C3/H16 and H1 — ADC/SBC/RSC carry-in flags — now fixed)*
+- [x] S flag on instructions  *(implemented via `getS`; C4 non-exhaustiveness fixed for ALU instructions)*
 - [x] Bitwise operation instructions
-- [x] Fix RRX  *(implemented; still corrupts bit 30 — see H5)*
+- [x] Fix RRX  *(H5 bit-30 corruption now fixed)*
 
 The authoritative list of outstanding correctness work is now [REVIEW.md](REVIEW.md).

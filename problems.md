@@ -2,8 +2,9 @@
 
 > **Note (superseded):** This file is a historical design note. The current,
 > authoritative list of outstanding issues is [REVIEW.md](REVIEW.md). The CPSR
-> rework described below was completed, but the status-flag logic still contains
-> correctness bugs (see C1, C3, H1, H16 in REVIEW.md).
+> rework described below was completed; the C1, C3, H16 *and* H1 status-flag bugs
+> (ADC/SBC/RSC C/V flags now thread the carry-in via dedicated setters) have all
+> been fixed.
 
 ##~~CPSR~~ DONE
 
