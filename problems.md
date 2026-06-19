@@ -1,5 +1,10 @@
 #Outstanding Issues
 
+> **Note (superseded):** This file is a historical design note. The current,
+> authoritative list of outstanding issues is [REVIEW.md](REVIEW.md). The CPSR
+> rework described below was completed, but the status-flag logic still contains
+> correctness bugs (see C1, C3, H1, H16 in REVIEW.md).
+
 ##~~CPSR~~ DONE
 
 Computing the correct status flags after an instruction is not possible with the current implementation. Currently the result of a computation is inspected, from which the Z and N flags can be correctly set. The V and C flags require additional information about the operands, and the exact behaviour of the V and C flags depends on the particular instruction being executed.

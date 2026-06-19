@@ -1,4 +1,4 @@
-{-# LANGUAGE GADTs, StandaloneDeriving #-}
+{-# LANGUAGE GADTs, StandaloneDeriving, ConstrainedClassMethods #-}
 
 module Handy.Instructions where
 import Handy.Registers (Register,RegisterFile,get)

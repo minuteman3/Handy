@@ -11,6 +11,7 @@ import Handy.Decoder
 import qualified Handy.Registers as Reg
 
 import Control.Monad.State
+import Control.Monad (when)
 import Data.Int (Int32)
 import Data.Word (Word8)
 import Data.Bits ((.&.))
