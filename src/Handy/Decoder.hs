@@ -301,14 +301,16 @@ decodeDataLiteral = do word <- G.lookAhead G.getWord32be
 
 decodeDataShiftImm :: G.Get (Argument Register, ShiftOp Constant)
 decodeDataShiftImm = do word <- G.lookAhead G.getWord32be
-                        if word `testBit` 4 then
-                            empty
-                        else
-                            decodeShiftLImm
-                        <|> decodeShiftRImm
-                        <|> decodeShiftAImm
-                        <|> decodeRotateImm
-                        <|> empty
+                        -- bit 4 set means a register-specified shift; the whole
+                        -- immediate-shift chain must sit under else, or LSR/ASR/ROR
+                        -- register shifts get misread as immediate shifts.
+                        if word `testBit` 4
+                          then empty
+                          else decodeShiftLImm
+                            <|> decodeShiftRImm
+                            <|> decodeShiftAImm
+                            <|> decodeRotateImm
+                            <|> empty
 
 decodeDataShiftReg :: G.Get (Argument Register, ShiftOp Register)
 decodeDataShiftReg = do word <- G.lookAhead G.getWord32be

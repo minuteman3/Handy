@@ -103,6 +103,12 @@ getCondition (MVN c _ _ _ _)   = c
 getCondition (B  c _)        = c
 getCondition (BL c _)        = c
 getCondition (BX c _)        = c
+getCondition (LDR  c _ _)     = c
+getCondition (LDRB c _ _)     = c
+getCondition (STR  c _ _)     = c
+getCondition (STRB c _ _)     = c
+getCondition (LDM  c _ _ _ _) = c
+getCondition (STM  c _ _ _ _) = c
 getCondition HALT = AL
 getCondition JunkInstruction = AL
 

@@ -71,6 +71,9 @@ serialiseShift (ArgR reg) (LSL (ArgR shft)) = serialiseRegShftReg reg shft .|. s
 serialiseShift (ArgR reg) (LSR (ArgR shft)) = serialiseRegShftReg reg shft .|. serialiseLSR
 serialiseShift (ArgR reg) (ASR (ArgR shft)) = serialiseRegShftReg reg shft .|. serialiseASR
 serialiseShift (ArgR reg) (ROR (ArgR shft)) = serialiseRegShftReg reg shft .|. serialiseROR
+-- An immediate operand carries no separate shift field (its rotation is folded
+-- into serialiseImm); a shifted immediate is malformed, so refuse it explicitly.
+serialiseShift (ArgC _) _ = error "serialiseShift: an immediate operand cannot carry a shift"
 
 serialiseShiftConstant :: Int32 -> Word32
 serialiseShiftConstant c = fromIntegral ((c .&. fromIntegral (bitmask 5)) `shiftL` 7)
@@ -329,3 +332,7 @@ serialiseInstruction (LDM cond addrm (ArgR addr) update regs) =  serialiseCondit
                                                              .|. serialiseUpdate update
                                                              .|. serialiseReg 16 addr
                                                              .|. serialiseRegList regs
+
+-- An undecodable word has no canonical encoding; refuse explicitly rather than
+-- crash with a non-exhaustive-pattern error (mirrors execute' on JunkInstruction).
+serialiseInstruction JunkInstruction = error "Cannot serialise JunkInstruction"
