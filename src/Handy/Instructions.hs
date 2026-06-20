@@ -160,6 +160,9 @@ getS CMP{} = S
 getS CMN{} = S
 getS TST{} = S
 getS TEQ{} = S
+-- getS is only ever forced via compute, which the CPU calls solely on
+-- data-processing instructions; nothing else carries an S field.
+getS _ = error "getS: not a data-processing instruction"
 
 data UpdateReg = NoUpdate
                | Update

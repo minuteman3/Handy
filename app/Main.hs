@@ -8,10 +8,12 @@ import Handy.Encoder
 import qualified Data.ByteString as B
 import qualified Data.List as DL
 import System.Environment
+import System.Exit (exitFailure)
+import System.IO (hPutStrLn, stderr)
 import Data.Word
 import Data.Bits
 import Control.Monad.State
-import Prelude hiding(GT,LE,EQ)
+import Prelude hiding (EQ, LT, GT)
 
 type Program = [Instruction]
 
@@ -46,7 +48,7 @@ runCPU :: Program -> IO Machine
 runCPU prog = execStateT run (newMachine $ toMemory prog)
 
 group :: Int -> [a] -> [[a]]
-group x [] = []
+group _ [] = []
 group x l = first : group x rest
       where (first, rest) = splitAt x l
 
@@ -54,17 +56,23 @@ toWord32List :: B.ByteString -> [Word32]
 toWord32List = map octetToWord . group 4 . B.unpack
 
 octetToWord :: [Word8] -> Word32
-octetToWord = DL.foldl' addup 0
+octetToWord os
+  | length os == 4 = DL.foldl' addup 0 os
+  | otherwise      = error "octetToWord: program image length must be a multiple of 4 bytes"
   where addup a o = (a `shiftL` 8) .|. fromIntegral o
 
 main :: IO ()
 main = do
     args <- getArgs
-    let inputfile = head args
-    binarydata <- B.readFile inputfile
-    let program = toWord32List binarydata
-    final <- execStateT run (newMachine $ toMemoryBinary program)
-    putStrLn $ show final
+    case args of
+      [inputfile] -> do
+        binarydata <- B.readFile inputfile
+        let program = toWord32List binarydata
+        final <- execStateT run (newMachine $ toMemoryBinary program)
+        putStrLn $ show final
+      _ -> do
+        hPutStrLn stderr "usage: handy <program.bin>"
+        exitFailure
 
 testProg :: Program
 testProg =  [MOV AL NoS R0 (ArgC 10) NoShift,

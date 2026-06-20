@@ -30,6 +30,7 @@ import Test.Tasty.QuickCheck
 
 import Data.Int  (Int32)
 import Data.Word (Word8, Word32)
+import Data.Bits (rotateR)
 import qualified Data.ByteString.Lazy as BL
 import Control.Monad.State (execStateT)
 import Control.Exception (try, evaluate, SomeException)
@@ -120,8 +121,13 @@ genDir = elements [Down, Up]
 genMulti :: Gen AddressingModeMulti
 genMulti = elements [IA, IB, DA, DB]
 
-genImm8 :: Gen Int32          -- a directly-encodable data-processing immediate
-genImm8 = fromIntegral <$> (choose (0, 255) :: Gen Int)
+-- A directly-encodable data-processing immediate: an 8-bit value rotated right
+-- by an even amount (the only operand2 immediates ARM can represent). Sampling
+-- the rotated subspace, not just 0..255, exercises makeImm/evaluateImm.
+genImmOperand :: Gen Int32
+genImmOperand = do v <- choose (0, 255) :: Gen Int
+                   k <- choose (0, 15)  :: Gen Int
+                   pure ((fromIntegral v :: Int32) `rotateR` (2 * k))
 
 genImm12 :: Gen Int32         -- load/store immediate offset (12-bit field)
 genImm12 = fromIntegral <$> (choose (0, 4095) :: Gen Int)
@@ -161,7 +167,7 @@ genRegShift = oneof
 -- register-specified shift. 'mk' is the constructor applied up to operand2.
 genOp2 :: (forall a b. Argument a -> ShiftOp b -> Instruction) -> Gen Instruction
 genOp2 mk = oneof
-  [ (\v    -> mk (ArgC v) (NoShift :: ShiftOp Constant)) <$> genImm8
+  [ (\v    -> mk (ArgC v) (NoShift :: ShiftOp Constant)) <$> genImmOperand
   , (\r sh -> mk (ArgR r) sh) <$> genReg <*> genImmShift
   , (\r sh -> mk (ArgR r) sh) <$> genReg <*> genRegShift
   ]

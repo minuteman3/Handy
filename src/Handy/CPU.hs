@@ -14,7 +14,7 @@ import Control.Monad.State
 import Control.Monad (when)
 import Data.Int (Int32)
 import Data.Word (Word8)
-import Data.Bits ((.&.))
+import Data.Bits ((.&.), complement)
 import Data.List (sortOn)
 import qualified Data.ByteString.Lazy as B
 
@@ -70,7 +70,7 @@ setRegister r v machine = machine { registers = Reg.set (registers machine) r v 
 
 incPC :: Machine -> Machine
 incPC machine = let pc = registers machine `Reg.get` Reg.PC in
-                  setRegister Reg.PC ((pc .&. 0xFFFFFFFC) + 4) machine
+                  setRegister Reg.PC ((pc .&. complement 3) + 4) machine
 
 incCycles :: Machine -> Machine
 incCycles machine = machine { totalCycles = totalCycles machine + 1 }
@@ -134,7 +134,7 @@ execute' (BX cond src) =
        let rf = registers machine
            sr = cpsr machine
        when (checkCondition cond sr) $ do
-           let (rf',_) = compute (AND cond NoS Reg.PC src (ArgC 0xFFFFFFFE) NoShift) rf sr
+           let (rf',_) = compute (AND cond NoS Reg.PC src (ArgC (complement 1)) NoShift) rf sr
            let (rf'',_) = compute (SUB cond NoS Reg.PC (ArgR Reg.PC) (ArgC 4) NoShift) rf' sr
            put $ machine { registers = rf'' }
            modify flushPipeline
@@ -242,6 +242,7 @@ computeStartEnd addr addrm regs =
                          IB -> (addr + 4, addr + fromIntegral (length regs) * 4)
                          DA -> (addr - fromIntegral (length regs) * 4 + 4, addr)
                          DB -> (addr - fromIntegral (length regs) * 4, addr - 4)
+                         _  -> error "computeStartEnd: non-canonical addressing mode (resolveMultiMode should have run)"
 
 updateReg :: Int32 -> Int32 -> AddressingModeMulti -> Reg.RegisterFile -> Reg.Register -> Reg.RegisterFile
 updateReg start end addrm rf src = rf'
@@ -250,3 +251,4 @@ updateReg start end addrm rf src = rf'
            IB -> Reg.set rf src end
            DA -> Reg.set rf src (start - 4)
            DB -> Reg.set rf src start
+           _  -> error "updateReg: non-canonical addressing mode (resolveMultiMode should have run)"

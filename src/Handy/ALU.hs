@@ -417,7 +417,7 @@ computeRotateR val (ArgR shft) rf sr =
                  | otherwise    = val `rotateR` degree'
           sr'    | degree  == 0 = sr
                  | degree' == 0 = sr { carry = val `testBit` 31 }
-                 | degree' >  0 = sr { carry = val `testBit` (degree' - 1) }
+                 | otherwise    = sr { carry = val `testBit` (degree' - 1) }
           degree                = fromIntegral (rf `get` shft) .&. 0xFF
           degree'               = fromIntegral $ degree .&. bitmask 5
 
